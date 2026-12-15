@@ -14,8 +14,8 @@
 |------|------|------|
 | 神经网络训练器 | `projects/neural-network/index.html` | 在浏览器里搭一个神经网络并训练它：MLP / CNN / RNN / Attention、实时 Loss 曲线、混淆矩阵、决策边界，以及字符级 GPT 面板 |
 | 傅里叶画板 | `projects/fourier-drawing/index.html` | 手绘一个图案，让一串旋转的圆按傅里叶级数把它重新画出来，支持多笔画独立动画、轨迹渐隐与参数导入导出 |
-| 液态玻璃 Demo | `projects/vitreous/index.html` | 用 WebGL 实时渲染液态玻璃：折射、色散、磨砂与高光都可调，按住玻璃拖一拖、甩出去撞墙试试 |
-| 天空为什么是蓝的 | `projects/sky-film/index.html` | 一部用 Canvas 动画呈现的杂志拼贴风科普短片：从散射讲到瑞利散射，把天空为什么是蓝的讲明白 |
+| 液态玻璃 Demo | `projects/vitreous/index.html` | 用 WebGL2 实时渲染液态玻璃：果冻 / Apple 风格、形状与背景切换，折射、色散、模糊和 Q 弹可调，可拖动玻璃撞墙 |
+| DeepSeek 智能助手 | `projects/deepseek/index.html` | 一个搞怪的 DeepSeek 网页版：提问后先过「安全验证」，验证题就是你的问题，回答则复读你填写的答案（页面内提示「内容由 AI 生成，请仔细甄别」） |
 
 ## 主页交互与特性
 
@@ -37,7 +37,7 @@
 │   ├── neural-network/index.html    # 神经网络训练器（零依赖单文件，含 LLM 面板）
 │   ├── fourier-drawing/index.html   # 傅里叶画板
 │   ├── vitreous/index.html          # 液态玻璃 Demo
-│   └── sky-film/index.html          # 天空为什么是蓝的（含 film.js 与字体）
+│   └── deepseek/index.html          # 搞怪的 DeepSeek 智能助手
 ├── README.md
 └── tools/                           # 开发期本地校验，不参与页面运行
     ├── check.js                     # 入口：node tools/check.js

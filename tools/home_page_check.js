@@ -184,8 +184,7 @@ async function run() {
   }
   r.ok("头像为有效 PNG", pngOk, pngSize);
   ["projects/neural-network/index.html", "projects/fourier-drawing/index.html",
-    "projects/vitreous/index.html", "projects/sky-film/index.html",
-    "projects/sky-film/film.js", "projects/sky-film/fonts/archivo-condensed-black.ttf"].forEach(rel =>
+    "projects/vitreous/index.html", "projects/deepseek/index.html"].forEach(rel =>
     r.ok("存在 " + rel, fs.existsSync(path.join(ROOT, rel))));
 
   return r;

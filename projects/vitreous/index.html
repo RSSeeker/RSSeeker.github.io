@@ -43,6 +43,8 @@
   }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .sheet-head h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  .mode { flex: 0 1 200px; }
+  .seg.mode button[aria-pressed="true"] { background: var(--accent); color: #fff; }
   .toggle {
     font: inherit; font-size: 12px; color: var(--ink-dim); background: none; border: 0;
     padding: 4px 8px; border-radius: 8px; cursor: pointer;
@@ -78,14 +80,17 @@
 
 <div class="sheet" id="sheet">
   <div class="sheet-head">
-    <h1>液态玻璃</h1>
+    <div class="seg mode" id="modeSeg" role="group" aria-label="风格">
+      <button data-mode="jelly" aria-pressed="false">果冻</button>
+      <button data-mode="apple" aria-pressed="true">Apple</button>
+    </div>
     <button class="toggle" id="toggle" aria-expanded="true">收起</button>
   </div>
   <div class="body">
     <div class="row">
       <div class="seg" id="shapeSeg" role="group" aria-label="形状">
-        <button data-shape="circle" aria-pressed="true">圆</button>
-        <button data-shape="pill" aria-pressed="false">胶囊</button>
+        <button data-shape="circle" aria-pressed="false">圆</button>
+        <button data-shape="pill" aria-pressed="true">胶囊</button>
         <button data-shape="squircle" aria-pressed="false">圆角方</button>
       </div>
       <div class="seg" id="bgSeg" role="group" aria-label="背景">
@@ -97,8 +102,8 @@
     </div>
     <div class="sliders">
       <label class="sl"><span>折射 <b id="vRefract">0.60</b></span><input type="range" id="refract" min="0" max="1" step="0.01" value="0.6"></label>
-      <label class="sl"><span>色散 <b id="vDisp">0.35</b></span><input type="range" id="disp" min="0" max="1" step="0.01" value="0.35"></label>
-      <label class="sl"><span>磨砂 <b id="vFrost">0.10</b></span><input type="range" id="frost" min="0" max="1" step="0.01" value="0.1"></label>
+      <label class="sl"><span>色散 <b id="vDisp">0.25</b></span><input type="range" id="disp" min="0" max="1" step="0.01" value="0.25"></label>
+      <label class="sl"><span>高斯模糊 <b id="vFrost">0.00</b></span><input type="range" id="frost" min="0" max="1" step="0.01" value="0"></label>
       <label class="sl"><span>Q 弹 <b id="vJelly">0.70</b></span><input type="range" id="jelly" min="0" max="1" step="0.01" value="0.7"></label>
     </div>
   </div>
@@ -113,18 +118,43 @@
     return;
   }
 
-  /* ---------------- Shaders ---------------- */
+  /* ================= Shaders ================= */
   const N = 48;
   const vs = `#version 300 es
   in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
 
+  // Separable Gaussian, one direction per pass. Runs only when background or blur amount changes.
+  const blurFs = `#version 300 es
+  precision highp float;
+  uniform sampler2D uSrc;
+  uniform vec2 uOutRes;
+  uniform vec2 uDir;     // one output texel, in uv, along the blur axis
+  uniform float uSigma;  // in output texels
+  out vec4 o;
+  void main(){
+    vec2 uv = gl_FragCoord.xy / uOutRes;
+    float s2 = 2.0 * uSigma * uSigma;
+    int R = int(ceil(uSigma * 3.0));
+    vec3 sum = texture(uSrc, uv).rgb;
+    float wsum = 1.0;
+    for (int i = 1; i <= 120; i++) {
+      if (i > R) break;
+      float x = float(i);
+      float w = exp(-x * x / s2);
+      sum += (texture(uSrc, uv + uDir * x).rgb + texture(uSrc, uv - uDir * x).rgb) * w;
+      wsum += 2.0 * w;
+    }
+    o = vec4(sum / wsum, 1.0);
+  }`;
+
   const fs = `#version 300 es
   precision highp float;
-  uniform sampler2D uBg;
-  uniform vec2 uRes;      // canvas px
-  uniform vec2 uCenter;   // px, top-left origin
-  uniform float uR[${N}]; // radius per angle, px
-  uniform float uRefract, uDisp, uFrost, uEdge, uDpr;
+  uniform sampler2D uBg, uBlur;
+  uniform vec2 uRes, uCenter;
+  uniform float uR[${N}];
+  uniform float uRefract, uDisp, uEdge, uDpr, uUseBlur, uMode, uZoom, uGlow, uGlowR, uLightAng, uLift;
+  uniform mat2 uMinv;           // inverse of the area-preserving stretch
+  uniform vec2 uTouch;          // touch point, px relative to centre
   out vec4 outColor;
   const int N = ${N};
   const float TAU = 6.28318530718;
@@ -137,120 +167,165 @@
     float p0 = uR[i0], p1 = uR[i1], p2 = uR[i2], p3 = uR[i3];
     return 0.5 * ((2.0*p1) + (-p0+p2)*t + (2.0*p0-5.0*p1+4.0*p2-p3)*t*t + (-p0+3.0*p1-3.0*p2+p3)*t*t*t);
   }
-  // Signed distance + outward normal for a polar (star-shaped) outline.
-  // Uses dr/dθ evaluated on the curve, so there is no singularity at the centre.
   float polarSD(vec2 p, out vec2 n){
     float rho = length(p);
     float a = atan(p.y, p.x);
     float r = radiusAt(a);
     float h = TAU / float(N) * 0.25;
-    float dr = (radiusAt(a + h) - radiusAt(a - h)) / (2.0 * h);
-    float q = dr / max(r, 1.0);
+    float q = (radiusAt(a + h) - radiusAt(a - h)) / (2.0 * h) / max(r, 1.0);
     vec2 er = rho > 1e-3 ? p / rho : vec2(1.0, 0.0);
-    vec2 et = vec2(-er.y, er.x);
-    vec2 g = er - q * et;
+    vec2 g = er - q * vec2(-er.y, er.x);
     float gl = length(g);
     n = g / gl;
     return (rho - r) / gl;
   }
-
-  // small disc blur at full resolution (no mipmaps: avoids stale/garbage mip levels on iOS)
-  const vec2 DISC[8] = vec2[8](vec2(1.,0.), vec2(.707,.707), vec2(0.,1.), vec2(-.707,.707),
-                               vec2(-1.,0.), vec2(-.707,-.707), vec2(0.,-1.), vec2(.707,-.707));
-  vec3 blurTap(vec2 px, float radius){
-    if (radius < 0.5) return texture(uBg, px / uRes).rgb;
-    vec3 c = texture(uBg, px / uRes).rgb * 0.2;
-    for (int i = 0; i < 8; i++) {
-      float s = (i % 2 == 0) ? 1.0 : 0.55;
-      c += texture(uBg, (px + DISC[i] * radius * s) / uRes).rgb * 0.1;
-    }
-    return c;
+  // shape after stretch: evaluate in rest space, map distance + normal back
+  float shapeSD(vec2 p, out vec2 n){
+    vec2 nr;
+    float d = polarSD(uMinv * p, nr);
+    vec2 nw = uMinv * nr;          // Minv is symmetric, so Minv^T = Minv
+    float l = length(nw);
+    n = nw / l;
+    return d / l;
+  }
+  vec3 src(vec2 px){
+    vec2 uv = px / uRes;
+    return uUseBlur > 0.5 ? texture(uBlur, uv).rgb : texture(uBg, uv).rgb;
   }
 
   void main(){
     vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
     vec2 p = frag - uCenter;
-
     vec2 n;
-    float d = polarSD(p, n);        // signed distance in px, n = outward normal
+    float d = shapeSD(p, n);
 
     vec3 bg = texture(uBg, frag / uRes).rgb;
-
-    // soft drop shadow, offset downward
     vec2 nS;
-    float ds = polarSD(p - vec2(0., 14.0*uDpr), nS);
-    float shadow = (1.0 - smoothstep(-10.0*uDpr, 46.0*uDpr, ds)) * 0.32;
+    float ds = shapeSD(p - vec2(0., (12.0 + 10.0 * uLift) * uDpr), nS);
+    float shadow = (1.0 - smoothstep(-12.0*uDpr, (40.0 + 30.0*uLift)*uDpr, ds)) * mix(0.30, 0.22, uMode);
     vec3 outside = bg * (1.0 - shadow);
-
     if (d > 2.0) { outColor = vec4(outside, 1.0); return; }
 
-    // bevel profile: 0 at rim -> 1 deep inside
     float t = clamp(-d / uEdge, 0.0, 1.0);
     float rim = 1.0 - t;
-    // circular bevel: flat centre, steep edge
     float bend = 1.0 - sqrt(max(1.0 - rim*rim, 0.0));
-    float mag = uRefract * uEdge * 1.15 * bend;
+    float strength = mix(1.15, 1.9, uMode);
+    float mag = uRefract * uEdge * strength * bend;
 
-    // slight lens magnification in the middle
-    vec2 base = uCenter + p * (1.0 - 0.08 * uRefract);
-    float lod = uFrost * 14.0 * uDpr;
+    vec2 base = uCenter + p / uZoom;
     float k = uDisp * 0.45;
     vec3 col;
-    col.r = blurTap(base - n * mag * (1.0 - k), lod).r;
-    col.g = blurTap(base - n * mag,             lod).g;
-    col.b = blurTap(base - n * mag * (1.0 + k), lod).b;
+    col.r = src(base - n * mag * (1.0 - k)).r;
+    col.g = src(base - n * mag).g;
+    col.b = src(base - n * mag * (1.0 + k)).b;
 
-    // glass body tint + frost lift
-    col = mix(col, vec3(1.0), 0.035 + uFrost * 0.08);
-    col *= 1.04;
+    vec2 L = vec2(cos(uLightAng), sin(uLightAng));
+    float ndl = dot(n, L);
 
-    // lighting: key light top-left, weaker bounce bottom-right
-    vec2 L = normalize(vec2(-0.55, -0.85));
-    float edgeBand = pow(rim, 12.0);
-    float spec = pow(max(dot(n, L), 0.0), 1.6) * edgeBand * 0.75
-               + pow(max(dot(n, -L), 0.0), 1.6) * edgeBand * 0.3;
-    float fres = pow(rim, 4.0) * 0.05;
-    col += vec3(spec + fres);
+    if (uMode < 0.5) {
+      // jelly: soft, milky body
+      col = mix(col, vec3(1.0), 0.035 + uUseBlur * 0.06);
+      col *= 1.04;
+      float edgeBand = pow(rim, 12.0);
+      col += pow(max(ndl, 0.0), 1.6) * edgeBand * 0.75 + pow(max(-ndl, 0.0), 1.6) * edgeBand * 0.3;
+      col += pow(rim, 4.0) * 0.05;
+    } else {
+      // Apple: clear, vibrant body; light concentrated on a thin rim
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(lum), col, 1.22);
+      col = mix(col, vec3(1.0), 0.02 + 0.04 * uLift);
+      float thin = pow(rim, 22.0);
+      col += pow(max(ndl, 0.0), 2.0) * thin * 0.95;
+      col += pow(max(-ndl, 0.0), 2.0) * thin * 0.45;
+      // inner illumination on touch, spreading from the fingertip
+      float g = exp(-dot(p - uTouch, p - uTouch) / (uGlowR * uGlowR));
+      col += vec3(1.0) * g * uGlow * 0.22;
+      col += vec3(1.0) * pow(rim, 3.0) * uGlow * 0.08;
+    }
 
-    // crisp 1px rim line
-    float line = 1.0 - smoothstep(0.0, 1.6*uDpr, abs(d + 0.8*uDpr));
-    col += line * (0.18 + 0.35 * max(dot(n, L), 0.0));
+    float line = 1.0 - smoothstep(0.0, 1.4*uDpr, abs(d + 0.7*uDpr));
+    col += line * (mix(0.18, 0.12, uMode) + 0.35 * max(ndl, 0.0));
 
     float alpha = clamp(0.5 - d, 0.0, 1.0);
-    outColor = vec4(mix(outside, col, alpha), 1.0);
+    outColor = vec4(mix(outside, clamp(col, 0.0, 1.0), alpha), 1.0);
   }`;
 
-  function compile(type, src) {
-    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  function compile(type, srcText) {
+    const s = gl.createShader(type); gl.shaderSource(s, srcText); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
-  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-  gl.useProgram(prog);
+  function program(fsrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsrc));
+    gl.bindAttribLocation(p, 0, 'a');
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  const prog = program(fs), blurProg = program(blurFs);
+  const uniforms = (p, names) => Object.fromEntries(names.map(n => [n, gl.getUniformLocation(p, n)]));
+  const U = uniforms(prog, ['uBg','uBlur','uRes','uCenter','uR','uRefract','uDisp','uEdge','uDpr','uUseBlur','uMode','uZoom','uGlow','uGlowR','uLightAng','uLift','uMinv','uTouch']);
+  const UB = uniforms(blurProg, ['uSrc','uOutRes','uDir','uSigma']);
 
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
-  const aLoc = gl.getAttribLocation(prog, 'a');
-  gl.enableVertexAttribArray(aLoc);
-  gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-  const U = {};
-  ['uBg','uRes','uCenter','uR','uRefract','uDisp','uFrost','uEdge','uDpr'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+  function makeTex() {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  const texBg = makeTex(), texA = makeTex(), texB = makeTex();
+  const fbA = gl.createFramebuffer(), fbB = gl.createFramebuffer();
+  let bw = 1, bh = 1;
+  function sizeBlurTargets() {
+    // half resolution: a wide Gaussian is low-frequency, so this costs nothing visible
+    bw = Math.max(1, Math.round(W / 2)); bh = Math.max(1, Math.round(H / 2));
+    for (const [t, fb] of [[texA, fbA], [texB, fbB]]) {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, bw, bh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
 
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.uniform1i(U.uBg, 0);
+  let blurDirty = true, useBlur = false;
+  function runBlur() {
+    blurDirty = false;
+    const sigma = P.frost * 26 * dpr / 2;   // up to 26 CSS px, in half-res texels
+    useBlur = sigma >= 0.6;
+    if (!useBlur) return;
+    gl.useProgram(blurProg);
+    gl.viewport(0, 0, bw, bh);
+    gl.uniform2f(UB.uOutRes, bw, bh);
+    gl.uniform1f(UB.uSigma, sigma);
+    gl.uniform1i(UB.uSrc, 0);
+    gl.activeTexture(gl.TEXTURE0);
+    // horizontal: full-res background -> A
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbA);
+    gl.bindTexture(gl.TEXTURE_2D, texBg);
+    gl.uniform2f(UB.uDir, 1 / bw, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // vertical: A -> B
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbB);
+    gl.bindTexture(gl.TEXTURE_2D, texA);
+    gl.uniform2f(UB.uDir, 0, 1 / bh);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
 
-  /* ---------------- Background (drawn in 2D, uploaded as texture) ---------------- */
+  /* ================= Background ================= */
   const bgCanvas = document.createElement('canvas');
   const bctx = bgCanvas.getContext('2d');
   let bgKind = 'poster';
@@ -270,12 +345,10 @@
       c.fillStyle = g; c.fillRect(0, 0, W, H);
     }
     c.globalCompositeOperation = 'source-over';
-    // grid
     c.strokeStyle = 'rgba(255,255,255,0.07)'; c.lineWidth = 1 * s;
     const step = 44 * s;
     for (let x = 0; x < W; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
     for (let y = 0; y < H; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
-    // headline
     const big = Math.min(W / 4.2, H / 4.5);
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillStyle = '#ffffff';
@@ -284,12 +357,10 @@
     c.lineWidth = 2 * s; c.strokeStyle = 'rgba(255,255,255,0.9)';
     c.font = `800 ${big*0.42}px Inter, sans-serif`;
     c.strokeText('LIQUID GLASS', W/2, H*0.40 + big*0.78);
-    // small text rows
     c.font = `500 ${13*s}px Inter, "Noto Sans SC", sans-serif`;
     c.fillStyle = 'rgba(255,255,255,0.55)'; c.textAlign = 'left';
     const lines = ['refraction  n = 1.52', 'dispersion  Δn = 0.012', 'spring  k = 320  ζ = 0.18', 'SDF · Catmull-Rom · 48 nodes', '拖动 · 甩动 · 回弹'];
     lines.forEach((l, i) => c.fillText(l, 24*s, 40*s + i * 22*s));
-    // colored dots row
     const cols = ['#ff5a3c','#ffcf33','#3ddc84','#14c8e6','#7b5cff','#ff3d9a'];
     cols.forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(W - 30*s - i*30*s, 46*s, 9*s, 0, Math.PI*2); c.fill(); });
   }
@@ -320,24 +391,26 @@
   }
 
   function rebuildBg() {
-    const W = canvas.width, H = canvas.height;
     bgCanvas.width = W; bgCanvas.height = H;
     if (bgKind === 'image' && userImg) drawImage(bctx, W, H);
     else if (bgKind === 'grid') drawGrid(bctx, W, H, dpr);
     else drawPoster(bctx, W, H, dpr);
-    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texBg);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bgCanvas);
+    blurDirty = true;
   }
 
-  /* ---------------- Shape + physics ---------------- */
+  /* ================= Shape + physics ================= */
   let dpr = 1, W = 0, H = 0, baseR = 120;
   const SHAPES = {
     circle:   { a: 1.0,  b: 1.0,  n: 2.0 },
     pill:     { a: 1.55, b: 0.72, n: 4.5 },
     squircle: { a: 0.93, b: 0.93, n: 5.0 },
   };
-  let shape = 'circle';
+  let shape = 'pill';
+  let mode = 'apple';
   const theta = Float32Array.from({ length: N }, (_, i) => i / N * Math.PI * 2);
   const r0 = new Float32Array(N), r0Target = new Float32Array(N);
   const off = new Float32Array(N), offV = new Float32Array(N), tmp = new Float32Array(N);
@@ -351,21 +424,35 @@
     }
   }
 
-  const st = { x: 0, y: 0, vx: 0, vy: 0, pvx: 0, pvy: 0, scale: 0.6, scaleV: 0, pressed: false };
+  const st = {
+    x: 0, y: 0, vx: 0, vy: 0, pvx: 0, pvy: 0,
+    scale: 0.6, scaleV: 0, pressed: false,
+    e1: 0, e2: 0, ev1: 0, ev2: 0,          // traceless stretch tensor (Apple mode)
+    glow: 0, glowAge: 0, light: -2.1,
+  };
   const ptr = { x: 0, y: 0, gx: 0, gy: 0, dragging: false, id: null };
-  const P = { refract: 0.6, disp: 0.35, frost: 0.1, jelly: 0.7 };
+  const P = { refract: 0.6, disp: 0.25, frost: 0, jelly: 0.7 };
+  const minv = new Float32Array(4);
 
   function resize() {
     const oldW = W, oldH = H;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     W = Math.round(window.innerWidth * dpr); H = Math.round(window.innerHeight * dpr);
     canvas.width = W; canvas.height = H;
-    gl.viewport(0, 0, W, H);
     baseR = Math.max(80, Math.min(165, Math.min(window.innerWidth, window.innerHeight) * 0.24)) * dpr;
     shapeRadii(shape, r0Target);
     if (!oldW) { r0.set(r0Target); st.x = W * 0.5; st.y = H * 0.40; }
     else { st.x *= W / oldW; st.y *= H / oldH; }
+    sizeBlurTargets();
     rebuildBg();
+  }
+
+  // stretch matrix M = [[1+e1, e2],[e2, 1-e1]] normalised to det 1; returns M^-1
+  function stretchInv(e1, e2, out) {
+    const det = Math.max(1 - e1 * e1 - e2 * e2, 0.2);
+    const k = 1 / Math.sqrt(det);              // inverse of normalised M = adj(M)/sqrt(det)
+    out[0] = (1 - e1) * k; out[1] = -e2 * k; out[2] = -e2 * k; out[3] = (1 + e1) * k;
+    return out;
   }
 
   function radiusAtJS(ang) {
@@ -374,19 +461,20 @@
     return radii[i] * (1 - t) + radii[(i + 1) % N] * t;
   }
   function hit(x, y) {
-    const dx = x - st.x, dy = y - st.y;
-    return Math.hypot(dx, dy) < radiusAtJS(Math.atan2(dy, dx)) + 12 * dpr;
+    let dx = x - st.x, dy = y - st.y;
+    const qx = minv[0] * dx + minv[2] * dy, qy = minv[1] * dx + minv[3] * dy;
+    return Math.hypot(qx, qy) < radiusAtJS(Math.atan2(qy, qx)) + 12 * dpr;
   }
 
   function step(dt) {
-    // morph base shape
+    const apple = mode === 'apple';
     const m = 1 - Math.exp(-dt * 10);
     for (let i = 0; i < N; i++) r0[i] += (r0Target[i] - r0[i]) * m;
 
     // centre
     st.pvx = st.vx; st.pvy = st.vy;
     if (ptr.dragging) {
-      const K = 520, C = 2 * Math.sqrt(K) * 0.8;
+      const K = apple ? 700 : 520, C = 2 * Math.sqrt(K) * 0.8;
       st.vx += (K * (ptr.x + ptr.gx - st.x) - C * st.vx) * dt;
       st.vy += (K * (ptr.y + ptr.gy - st.y) - C * st.vy) * dt;
     } else {
@@ -395,7 +483,7 @@
     }
     st.x += st.vx * dt; st.y += st.vy * dt;
 
-    // walls (extent from current base shape)
+    // walls
     let ex = 0, ey = 0;
     for (let i = 0; i < N; i++) {
       ex = Math.max(ex, Math.abs(Math.cos(theta[i])) * r0[i]);
@@ -408,57 +496,91 @@
     if (st.y < ey)     { st.y = ey;     if (st.vy < 0) st.vy = -st.vy * rest; }
     if (st.y > H - ey) { st.y = H - ey; if (st.vy > 0) st.vy = -st.vy * rest; }
 
-    // acceleration in CSS px/s² (drives inertia)
     let ax = (st.vx - st.pvx) / dt / dpr, ay = (st.vy - st.pvy) / dt / dpr;
     const aMax = 60000, aLen = Math.hypot(ax, ay);
     if (aLen > aMax) { ax *= aMax / aLen; ay *= aMax / aLen; }
+    const speed = Math.hypot(st.vx, st.vy) / dpr;
+    const phi = Math.atan2(st.vy, st.vx);
 
-    // jelly springs: low damping = more wobble
+    // --- jelly: per-node radial springs ---
     const K2 = 260 + (1 - P.jelly) * 260;
     const zeta = 0.07 + (1 - P.jelly) * 0.45;
     const C2 = 2 * Math.sqrt(K2) * zeta;
-    const couple = K2 * 0.9;
-    const gain = 0.0045 + P.jelly * 0.0035;
-
-    const speed = Math.hypot(st.vx, st.vy) / dpr;
-    const phi = Math.atan2(st.vy, st.vx);
-    const stretch = Math.min(speed / 2600, 1) * (0.12 + P.jelly * 0.12);
-
-    for (let i = 0; i < N; i++) {
-      const c = Math.cos(theta[i]), s = Math.sin(theta[i]);
-      const target = stretch * Math.cos(2 * (theta[i] - phi));
-      const lap = off[(i + N - 1) % N] + off[(i + 1) % N] - 2 * off[i];
-      const inertia = -(ax * c + ay * s) * gain;
-      tmp[i] = K2 * (target - off[i]) - C2 * offV[i] + couple * lap + inertia;
+    if (!apple) {
+      const couple = K2 * 0.9;
+      const gain = 0.0045 + P.jelly * 0.0035;
+      const stretch = Math.min(speed / 2600, 1) * (0.12 + P.jelly * 0.12);
+      for (let i = 0; i < N; i++) {
+        const c = Math.cos(theta[i]), s = Math.sin(theta[i]);
+        const target = stretch * Math.cos(2 * (theta[i] - phi));
+        const lap = off[(i + N - 1) % N] + off[(i + 1) % N] - 2 * off[i];
+        tmp[i] = K2 * (target - off[i]) - C2 * offV[i] + couple * lap - (ax * c + ay * s) * gain;
+      }
+    } else {
+      for (let i = 0; i < N; i++) tmp[i] = -K2 * off[i] - C2 * 2 * offV[i];
     }
     let mean = 0;
     for (let i = 0; i < N; i++) {
       offV[i] += tmp[i] * dt;
-      off[i] += offV[i] * dt;
-      off[i] = Math.max(-0.38, Math.min(0.45, off[i]));
+      off[i] = Math.max(-0.38, Math.min(0.45, off[i] + offV[i] * dt));
       mean += off[i];
     }
     mean /= N;
-    for (let i = 0; i < N; i++) off[i] -= mean; // roughly preserve area
+    for (let i = 0; i < N; i++) off[i] -= mean;
 
-    // press scale spring
+    // --- Apple: whole-body stretch/squash tensor (gel-like flex) ---
+    {
+      const Ke = 320 + (1 - P.jelly) * 320;
+      const Ce = 2 * Math.sqrt(Ke) * (0.12 + (1 - P.jelly) * 0.45);
+      let t1 = 0, t2 = 0, f1 = 0, f2 = 0;
+      if (apple) {
+        // stretch along the direction of travel
+        const amt = Math.min(speed / 2200, 1) * (0.14 + 0.16 * P.jelly);
+        t1 = amt * Math.cos(2 * phi); t2 = amt * Math.sin(2 * phi);
+        // braking (incl. hitting a wall) squashes along the impact axis
+        const pv = Math.hypot(st.pvx, st.pvy);
+        if (pv > 1e-3) {
+          const along = (ax * st.pvx + ay * st.pvy) / pv;   // <0 when braking
+          const psi = Math.atan2(ay, ax);
+          const g = 0.010 * (0.6 + 0.8 * P.jelly);
+          f1 = g * along * Math.cos(2 * psi);   // accelerate: stretch, brake: squash
+          f2 = g * along * Math.sin(2 * psi);
+        }
+      }
+      st.ev1 += (Ke * (t1 - st.e1) - Ce * st.ev1 + f1) * dt;
+      st.ev2 += (Ke * (t2 - st.e2) - Ce * st.ev2 + f2) * dt;
+      st.e1 += st.ev1 * dt; st.e2 += st.ev2 * dt;
+      const el = Math.hypot(st.e1, st.e2);
+      if (el > 0.42) { st.e1 *= 0.42 / el; st.e2 *= 0.42 / el; }
+    }
+
+    // press scale ("lift")
+    const lift = apple ? 1.14 : 1.07;
     const Ks = 420, Cs = 2 * Math.sqrt(Ks) * (0.16 + (1 - P.jelly) * 0.4);
-    const sT = st.pressed ? 1.07 : 1.0;
-    st.scaleV += (Ks * (sT - st.scale) - Cs * st.scaleV) * dt;
+    st.scaleV += (Ks * ((st.pressed ? lift : 1.0) - st.scale) - Cs * st.scaleV) * dt;
     st.scale += st.scaleV * dt;
 
+    // touch glow
+    st.glowAge += dt;
+    st.glow += ((st.pressed ? 1 : 0) - st.glow) * (1 - Math.exp(-dt * (st.pressed ? 14 : 3)));
+
+    // highlights travel with motion
+    const lt = -2.1 + Math.max(-0.7, Math.min(0.7, st.vx / dpr * 0.00035));
+    st.light += (lt - st.light) * (1 - Math.exp(-dt * 6));
+
     for (let i = 0; i < N; i++) radii[i] = r0[i] * st.scale * (1 + off[i]);
+    stretchInv(st.e1, st.e2, minv);
   }
 
-  /* ---------------- Input ---------------- */
+  /* ================= Input ================= */
   const hint = document.getElementById('hint');
-  function toPx(e) { return [e.clientX * dpr, e.clientY * dpr]; }
+  const toPx = e => [e.clientX * dpr, e.clientY * dpr];
   canvas.addEventListener('pointerdown', e => {
     const [x, y] = toPx(e);
     if (!hit(x, y)) return;
     ptr.dragging = true; ptr.id = e.pointerId; ptr.x = x; ptr.y = y;
     ptr.gx = st.x - x; ptr.gy = st.y - y;
-    st.pressed = true;
+    st.pressed = true; st.glowAge = 0;
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('dragging');
     hint.classList.add('gone');
@@ -475,7 +597,7 @@
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
 
-  // controls
+  /* ================= Controls ================= */
   const sheet = document.getElementById('sheet');
   document.getElementById('toggle').addEventListener('click', e => {
     const c = sheet.classList.toggle('collapsed');
@@ -484,15 +606,25 @@
   });
   [['refract','vRefract'],['disp','vDisp'],['frost','vFrost'],['jelly','vJelly']].forEach(([id, vid]) => {
     const el = document.getElementById(id), out = document.getElementById(vid);
-    el.addEventListener('input', () => { P[id] = +el.value; out.textContent = (+el.value).toFixed(2); });
+    el.addEventListener('input', () => {
+      P[id] = +el.value; out.textContent = (+el.value).toFixed(2);
+      if (id === 'frost') blurDirty = true;
+    });
   });
   const setPressed = (seg, btn) => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  const modeSeg = document.getElementById('modeSeg');
+  modeSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    mode = b.dataset.mode; setPressed(modeSeg, b);
+    hint.textContent = mode === 'apple' ? '按住会浮起发光，拖动会拉伸，撞墙会压扁' : '按住玻璃拖动，甩出去撞墙试试';
+    st.scaleV -= 1.6;
+  });
   const shapeSeg = document.getElementById('shapeSeg');
   shapeSeg.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     shape = b.dataset.shape; setPressed(shapeSeg, b);
     shapeRadii(shape, r0Target);
-    st.scaleV -= 1.6; // little squish on morph
+    st.scaleV -= 1.6;
   });
   const bgSeg = document.getElementById('bgSeg');
   bgSeg.addEventListener('click', e => {
@@ -506,18 +638,17 @@
     img.src = URL.createObjectURL(f);
   });
 
-  /* ---------------- Loop ---------------- */
+  /* ================= Loop ================= */
   window.addEventListener('resize', resize);
   resize();
+  hint.textContent = '按住会浮起发光，拖动会拉伸，撞墙会压扁';
   if (document.fonts && document.fonts.load) {
     Promise.all([
       document.fonts.load('900 80px "Noto Sans SC"', '液态玻璃折射'),
       document.fonts.load('800 40px Inter', 'LIQUID GLASS'),
     ]).then(rebuildBg).catch(() => {});
   }
-  // entrance: pop in with a wobble
   st.scaleV = 4;
-  for (let i = 0; i < N; i++) offV[i] = Math.cos(theta[i] * 3) * 1.2;
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let last = performance.now(), acc = 0;
@@ -525,14 +656,33 @@
   function frame(now) {
     acc += Math.min((now - last) / 1000, 0.05); last = now;
     while (acc >= h) { step(h); acc -= h; }
-    if (reduce) { for (let i = 0; i < N; i++) { off[i] *= 0.5; } }
+    if (reduce) { off.fill(0); st.e1 = st.e2 = 0; stretchInv(0, 0, minv); }
+    if (blurDirty) runBlur();
+
+    gl.useProgram(prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, W, H);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBg);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texB);
+    gl.uniform1i(U.uBg, 0); gl.uniform1i(U.uBlur, 1);
+    const apple = mode === 'apple';
+    const liftAmt = Math.max(0, (st.scale - 1) / 0.14);
+    let minR = Infinity; for (let i = 0; i < N; i++) minR = Math.min(minR, r0[i]);
     gl.uniform2f(U.uRes, W, H);
     gl.uniform2f(U.uCenter, st.x, st.y);
     gl.uniform1fv(U.uR, radii);
     gl.uniform1f(U.uRefract, P.refract);
     gl.uniform1f(U.uDisp, P.disp);
-    gl.uniform1f(U.uFrost, P.frost);
-    gl.uniform1f(U.uEdge, Math.min(...r0) * st.scale * 0.55);
+    gl.uniform1f(U.uUseBlur, useBlur ? 1 : 0);
+    gl.uniform1f(U.uMode, apple ? 1 : 0);
+    gl.uniform1f(U.uEdge, minR * st.scale * (apple ? 0.4 : 0.55));
+    gl.uniform1f(U.uZoom, apple ? 1 + 0.05 * P.refract + 0.09 * liftAmt : 1 / (1 - 0.08 * P.refract));
+    gl.uniform1f(U.uLift, apple ? liftAmt : 0);
+    gl.uniform1f(U.uGlow, apple ? st.glow : 0);
+    gl.uniform1f(U.uGlowR, minR * st.scale * (0.35 + 1.3 * (1 - Math.exp(-st.glowAge * 3))));
+    gl.uniform2f(U.uTouch, -ptr.gx, -ptr.gy);
+    gl.uniform1f(U.uLightAng, st.light);
+    gl.uniformMatrix2fv(U.uMinv, false, minv);
     gl.uniform1f(U.uDpr, dpr);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     requestAnimationFrame(frame);

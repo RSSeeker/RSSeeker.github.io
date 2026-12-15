@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepSeek - 探索未至之境</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: #ffffff;
+    color: #1f2329;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    width: 260px;
+    background: #f9fafb;
+    border-right: 1px solid #eef0f3;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 12px;
+    flex-shrink: 0;
+  }
+  .logo {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 6px 16px;
+    font-weight: 700; font-size: 20px;
+    color: #4d6bfe;
+    letter-spacing: -0.5px;
+  }
+  .logo .whale { font-size: 22px; }
+  .logo small { font-size: 11px; color: #98a2b3; font-weight: 500; margin-left: auto; letter-spacing: 0; }
+  .new-chat {
+    display: flex; align-items: center; gap: 8px;
+    background: #4d6bfe; color: #fff;
+    border: none; border-radius: 12px;
+    padding: 11px 14px; font-size: 14px; font-weight: 600;
+    cursor: pointer; margin-bottom: 16px;
+    box-shadow: 0 2px 8px rgba(77,107,254,.28);
+    transition: .15s;
+  }
+  .new-chat:hover { background: #3f5cf0; }
+  .history-label { font-size: 12px; color: #98a2b3; padding: 4px 8px 6px; }
+  .history { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+  .history-item {
+    padding: 9px 10px; border-radius: 10px; font-size: 13.5px; color: #475467;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  }
+  .history-item:hover { background: #eef1f6; }
+  .history-item.active { background: #e8ecff; color: #4d6bfe; font-weight: 500; }
+  .sidebar-foot { font-size: 11.5px; color: #b0b8c5; padding: 10px 8px 2px; line-height: 1.6; }
+
+  /* ---------- Main ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .topbar {
+    height: 54px; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; border-bottom: 1px solid #f0f2f5; flex-shrink: 0;
+  }
+  .topbar .title { font-size: 15px; font-weight: 600; color: #1f2329; }
+  .model-pill {
+    font-size: 12.5px; color: #667085; background: #f2f4f7;
+    padding: 5px 12px; border-radius: 20px; font-weight: 500;
+  }
+
+  .chat {
+    flex: 1; overflow-y: auto; padding: 28px 20px 10px;
+    display: flex; flex-direction: column; gap: 22px;
+  }
+  /* welcome */
+  .welcome {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 10px; padding-bottom: 40px;
+  }
+  .welcome .big-logo {
+    font-size: 40px; font-weight: 800; color: #4d6bfe; letter-spacing: -1px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .welcome .sub { font-size: 15px; color: #667085; }
+  .welcome .hint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: 10px; margin-top: 18px; }
+  .hint-card {
+    background: #f7f8fa; border: 1px solid #eef0f3; border-radius: 14px;
+    padding: 12px 14px; font-size: 13px; color: #475467; text-align: left;
+    cursor: pointer; transition: .15s; line-height: 1.5;
+  }
+  .hint-card:hover { background: #eef1ff; border-color: #cfd8ff; }
+  .hint-card b { display: block; color: #1f2329; font-size: 13px; margin-bottom: 3px; }
+
+  /* messages */
+  .row { display: flex; width: 100%; max-width: 820px; margin: 0 auto; }
+  .row.user { justify-content: flex-end; }
+  .bubble-user {
+    background: #eff4ff; color: #1f2329; padding: 11px 16px;
+    border-radius: 18px 18px 4px 18px; max-width: 78%;
+    font-size: 15px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+  }
+  .row.ai { justify-content: flex-start; }
+  .ai-wrap { display: flex; gap: 10px; max-width: 92%; }
+  .ai-avatar {
+    width: 32px; height: 32px; border-radius: 50%; background: #4d6bfe; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0;
+  }
+  .ai-body { min-width: 0; }
+  .ai-name { font-size: 12.5px; color: #98a2b3; margin: 3px 0 5px 2px; font-weight: 500; }
+  .bubble-ai {
+    background: #f6f7f9; border-radius: 4px 18px 18px 18px;
+    padding: 12px 16px; font-size: 15px; line-height: 1.7; color: #1f2329;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .bubble-ai .badge {
+    display: inline-block; font-size: 11.5px; color: #12b76a; background: #e8f8ef;
+    padding: 1px 8px; border-radius: 10px; margin-bottom: 6px; font-weight: 600;
+  }
+
+  /* ---------- Composer ---------- */
+  .composer-area {
+    padding: 10px 20px 16px; flex-shrink: 0;
+    background: linear-gradient(to top, #fff 70%, rgba(255,255,255,0));
+  }
+  .composer {
+    max-width: 820px; margin: 0 auto;
+    background: #f7f8fa; border: 1px solid #e6e9ee; border-radius: 22px;
+    padding: 12px 12px 10px 18px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .composer:focus-within { border-color: #b9c4ff; box-shadow: 0 0 0 3px rgba(77,107,254,.10); }
+  .composer textarea {
+    width: 100%; border: none; outline: none; background: transparent; resize: none;
+    font-size: 15px; line-height: 1.6; font-family: inherit; color: #1f2329;
+    max-height: 160px; min-height: 24px;
+  }
+  .composer textarea::placeholder { color: #a4acb9; }
+  .composer-foot { display: flex; align-items: center; justify-content: space-between; }
+  .composer-foot .tip { font-size: 12px; color: #a4acb9; }
+  .send-btn {
+    display: flex; align-items: center; gap: 6px;
+    background: #4d6bfe; color: #fff; border: none;
+    padding: 8px 16px; border-radius: 16px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; transition: .15s;
+  }
+  .send-btn:hover { background: #3f5cf0; }
+  .send-btn:disabled { background: #c9d2e3; cursor: not-allowed; }
+
+  /* ---------- Modal ---------- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, .55);
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+    z-index: 100; opacity: 0; pointer-events: none; transition: opacity .2s;
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .modal {
+    background: #fff; width: 100%; max-width: 460px; border-radius: 22px;
+    padding: 26px 24px 22px; text-align: center;
+    box-shadow: 0 24px 60px rgba(15,23,42,.28);
+    transform: translateY(14px) scale(.97); transition: transform .22s cubic-bezier(.2,.9,.3,1.2);
+  }
+  .overlay.show .modal { transform: translateY(0) scale(1); }
+  .modal .shield {
+    width: 56px; height: 56px; border-radius: 50%; margin: 0 auto 14px;
+    background: #eef1ff; color: #4d6bfe; font-size: 28px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal h2 { font-size: 19px; color: #1f2329; margin-bottom: 6px; }
+  .modal .desc { font-size: 13.5px; color: #667085; line-height: 1.65; margin-bottom: 16px; }
+  .question-box {
+    background: #f6f7fb; border: 1px dashed #d5dbf0; border-radius: 14px;
+    padding: 12px 14px; text-align: left; margin-bottom: 12px;
+  }
+  .question-box .qlabel { font-size: 11.5px; color: #98a2b3; margin-bottom: 4px; }
+  .question-box .qtext {
+    font-size: 15px; color: #1f2329; line-height: 1.6; font-weight: 600;
+    word-break: break-word; white-space: pre-wrap;
+  }
+  .answer-label { font-size: 12.5px; color: #475467; text-align: left; margin-bottom: 6px; font-weight: 500; }
+  .answer-input {
+    width: 100%; border: 1.5px solid #dfe3ea; border-radius: 12px;
+    padding: 11px 14px; font-size: 15px; font-family: inherit; color: #1f2329;
+    outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  .answer-input:focus { border-color: #4d6bfe; box-shadow: 0 0 0 3px rgba(77,107,254,.12); }
+  .answer-input:disabled { background: #f2f4f7; color: #12b76a; font-weight: 600; }
+  .action-btn {
+    margin-top: 14px; width: 100%; background: #4d6bfe; color: #fff; border: none;
+    padding: 12px; border-radius: 14px; font-size: 15px; font-weight: 600;
+    cursor: pointer; transition: .15s;
+  }
+  .action-btn:hover { background: #3f5cf0; }
+  .action-btn:disabled { background: #d0d6e3; cursor: not-allowed; }
+  .verify-state { display: none; margin-top: 12px; }
+  .verify-state.show { display: block; }
+  .verified {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    background: #e8f8ef; color: #12b76a; padding: 10px 14px; border-radius: 12px;
+    font-size: 14px; font-weight: 600; margin-bottom: 10px;
+  }
+  .verified .tick {
+    width: 22px; height: 22px; border-radius: 50%; background: #12b76a; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+  .free-tag { font-size: 13px; color: #4d6bfe; font-weight: 600; margin-bottom: 14px; }
+  .progress-wrap { height: 4px; background: #eef0f3; border-radius: 4px; margin: 12px 2px 0; overflow: hidden; }
+  .progress-bar { height: 100%; width: 0; background: #4d6bfe; border-radius: 4px; transition: width .35s; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-thumb { background: #d8dde6; border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  @media (max-width: 720px) {
+    .sidebar { display: none; }
+    .welcome .hint-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo"><span class="whale">🐋</span>DeepSeek<small>深度求索</small></div>
+    <button class="new-chat" onclick="newChat()">＋ 开启新对话</button>
+    <div class="history-label">今天</div>
+    <div class="history" id="history">
+      <div class="history-item active">新的对话</div>
+      <div class="history-item">帮我写一个周报</div>
+      <div class="history-item">DeepSeek 和 GPT 哪个更强</div>
+      <div class="history-item">为什么 AI 会一本正经胡说八道</div>
+    </div>
+    <div class="sidebar-foot">DeepSeek 网页版 · 内部演示环境</div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <div class="topbar">
+      <div class="title">DeepSeek 智能助手</div>
+      <div class="model-pill">DeepSeek-V3.2 · 深度思考</div>
+    </div>
+
+    <div class="chat" id="chat">
+      <div class="welcome" id="welcome">
+        <div class="big-logo">🐋 DeepSeek</div>
+        <div class="sub">我是 DeepSeek，很高兴见到你！</div>
+        <div class="hint-grid">
+          <div class="hint-card" onclick="quickAsk(this)"><b>💡 灵感问答</b>今天天气怎么样</div>
+          <div class="hint-card" onclick="quickAsk(this)"><b>✍️ 文本创作</b>帮我写一首关于猫的诗</div>
+          <div class="hint-card" onclick="quickAsk(this)"><b>🧠 深度思考</b>宇宙的尽头是什么</div>
+          <div class="hint-card" onclick="quickAsk(this)"><b>🐛 代码解惑</b>为什么我的代码跑不起来</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer-area">
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="给 DeepSeek 发送消息"></textarea>
+        <div class="composer-foot">
+          <span class="tip">内容由 AI 生成，请仔细甄别</span>
+          <button class="send-btn" id="sendBtn" onclick="submitQuestion()">发送 ➤</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Verification Modal -->
+  <div class="overlay" id="overlay">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="shield">🛡️</div>
+      <h2>安全验证</h2>
+      <div class="desc">为确认您是真实用户，请完成以下验证</div>
+      <div class="question-box">
+        <div class="qlabel">请回答以下问题</div>
+        <div class="qtext" id="qtext"></div>
+      </div>
+      <div class="answer-label">您的回答</div>
+      <input class="answer-input" id="answerInput" type="text" placeholder="请输入答案" autocomplete="off">
+      <div class="progress-wrap"><div class="progress-bar" id="progressBar"></div></div>
+
+      <button class="action-btn" id="verifyBtn" onclick="doVerify()">提交并继续</button>
+
+      <div class="verify-state" id="verifyState">
+        <div class="verified"><span class="tick">✓</span>验证通过</div>
+        <div class="free-tag">已获得 1 次免费对话机会</div>
+        <button class="action-btn" id="continueBtn" onclick="finishVerify()">查看回答</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const chat = document.getElementById('chat');
+  const welcome = document.getElementById('welcome');
+  const input = document.getElementById('input');
+  const overlay = document.getElementById('overlay');
+  const qtext = document.getElementById('qtext');
+  const answerInput = document.getElementById('answerInput');
+  const verifyBtn = document.getElementById('verifyBtn');
+  const verifyState = document.getElementById('verifyState');
+  const continueBtn = document.getElementById('continueBtn');
+  const progressBar = document.getElementById('progressBar');
+
+  let pendingQuestion = '';
+  let lastAnswer = '';
+  let answerStartTs = 0;
+  let answerSeconds = 1;
+  let verified = false;
+
+  // auto-grow textarea
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitQuestion(); }
+  });
+
+  function quickAsk(el) {
+    input.value = el.textContent.trim().replace(/^[^\u4e00-\u9fa5A-Za-z]+/, '');
+    input.dispatchEvent(new Event('input'));
+    submitQuestion();
+  }
+
+  function scrollBottom() {
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function submitQuestion() {
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+
+    // hide welcome
+    if (welcome) welcome.style.display = 'none';
+
+    // render user bubble
+    const row = document.createElement('div');
+    row.className = 'row user';
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble-user';
+    bubble.textContent = text;
+    row.appendChild(bubble);
+    chat.appendChild(row);
+    scrollBottom();
+
+    // clear input
+    input.value = '';
+    input.style.height = 'auto';
+
+    // open verification
+    pendingQuestion = text;
+    openModal(text);
+  }
+
+  function openModal(question) {
+    verified = false;
+    qtext.textContent = question;
+    answerInput.disabled = false;
+    answerInput.value = '';
+    answerStartTs = 0;
+    progressBar.style.width = '0%';
+    verifyState.classList.remove('show');
+    verifyBtn.style.display = 'block';
+    verifyBtn.disabled = true;
+    overlay.classList.add('show');
+    setTimeout(() => answerInput.focus(), 250);
+  }
+
+  answerInput.addEventListener('input', () => {
+    const v = answerInput.value.trim();
+    if (v && !answerStartTs) answerStartTs = Date.now();
+    verifyBtn.disabled = v.length === 0;
+    if (!verified) progressBar.style.width = Math.min(v.length / Math.max(pendingQuestion.length, 10) * 100, 85) + '%';
+  });
+  answerInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); if (!verifyBtn.disabled && !verified) doVerify(); }
+  });
+
+  function doVerify() {
+    const ans = answerInput.value.trim();
+    if (!ans) return;
+    lastAnswer = ans;
+    verified = true;
+    if (!answerStartTs) answerStartTs = Date.now();
+    answerSeconds = Math.max(1, Math.round((Date.now() - answerStartTs) / 1000));
+
+    // simulate verifying
+    verifyBtn.disabled = true;
+    verifyBtn.textContent = '正在验证中…';
+    progressBar.style.width = '100%';
+
+    setTimeout(() => {
+      answerInput.disabled = true;
+      verifyBtn.style.display = 'none';
+      verifyState.classList.add('show');
+      scrollModalIntoView();
+    }, 500);
+  }
+
+  function scrollModalIntoView() {
+    const modal = document.querySelector('.modal');
+    modal.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function finishVerify() {
+    overlay.classList.remove('show');
+    setTimeout(() => {
+      overlay.querySelector('.modal').scrollTop = 0;
+      renderAIAnswer(lastAnswer || pendingQuestion);
+    }, 200);
+  }
+
+  function renderAIAnswer(answer) {
+    const row = document.createElement('div');
+    row.className = 'row ai';
+    row.innerHTML = `
+      <div class="ai-wrap">
+        <div class="ai-avatar">🐋</div>
+        <div class="ai-body">
+          <div class="ai-name">DeepSeek</div>
+          <div class="bubble-ai"><div class="badge">已深度思考（用时 ${answerSeconds} 秒）</div><span class="content"></span></div>
+        </div>
+      </div>`;
+    const content = row.querySelector('.content');
+    chat.appendChild(row);
+    scrollBottom();
+    // typewriter
+    let i = 0;
+    const timer = setInterval(() => {
+      i++;
+      content.textContent = answer.slice(0, i);
+      scrollBottom();
+      if (i >= answer.length) clearInterval(timer);
+    }, 35);
+  }
+
+  function newChat() {
+    // clear messages
+    chat.querySelectorAll('.row').forEach(r => r.remove());
+    if (welcome) welcome.style.display = 'flex';
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    overlay.classList.remove('show');
+  }
+
+  // click outside modal closes? keep open to force verification, but allow ESC for desperate users
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && overlay.classList.contains('show') && verified) finishVerify();
+  });
+</script>
+</body>
+</html>
