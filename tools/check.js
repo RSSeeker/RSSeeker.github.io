@@ -3,14 +3,15 @@
 /*
  * 本地校验入口：node tools/check.js
  *
- * 依次跑两个套件（都在本进程内完成），退出码 0 = 全部通过。
+ * 依次跑三个套件（都在本进程内完成），退出码 0 = 全部通过。
  * 这些脚本只在开发时使用，不参与页面运行。
  */
 const { summarize } = require("./report.js");
 
 const MIN_NODE_MAJOR = 18;
 const SUITES = [
-  ["LLM 核心数值（核心代码从 index.html 抽取）", require("./llm_core_test.js")],
+  ["个人主页结构（根 index.html）", require("./home_page_check.js")],
+  ["LLM 核心数值（核心代码从 projects/neural-network/index.html 抽取）", require("./llm_core_test.js")],
   ["页面结构 + 伪 DOM 集成", require("./llm_page_check.js")],
 ];
 

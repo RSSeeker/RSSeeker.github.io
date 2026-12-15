@@ -2,8 +2,9 @@
 /*
  * 页内 LLM 核心的数值检查。
  *
- * 核心代码不是复制品：每次运行都用 tools/extract_page_js.js 从 index.html 里
- * 现场抽出内联的 LLM 核心函数，所以页面里的实现就是被测实现。
+ * 核心代码不是复制品：每次运行都用 tools/extract_page_js.js 从
+ * projects/neural-network/index.html 里现场抽出内联的 LLM 核心函数，
+ * 所以页面里的实现就是被测实现。
  *
  * 覆盖：旧行为黄金基线（训练 / 前向 / 生成逐位一致）、nucleus 采样、
  * 滑动窗口掩码、中心有限差分梯度、困惑度、存档往返与非法存档。
@@ -42,7 +43,7 @@ async function run() {
   const L = extract.loadLlmCore(html);
   const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, "utf8"));
 
-  r.section("0. 从 index.html 抽取核心");
+  r.section("0. 从 " + extract.INDEX_REL + " 抽取核心");
   r.ok("抽出 LLM 核心（不复制代码）", core.code.length > 10000,
     "第 " + core.startLine + "–" + core.endLine + " 行, " + core.code.length + " 字符");
   r.ok("核心导出全部 " + extract.LLM_CORE_FUNCTIONS.length + " 个函数",

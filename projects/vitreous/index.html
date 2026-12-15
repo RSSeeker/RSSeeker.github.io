@@ -1,0 +1,544 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>液态玻璃 Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+SC:wght@500;900&display=swap">
+<style>
+  /* Layout: full-bleed WebGL stage, one floating control sheet at the bottom */
+  :root {
+    --ink: #eef0f6;
+    --ink-dim: #9aa0b4;
+    --sheet: rgba(22, 24, 34, 0.62);
+    --line: rgba(255, 255, 255, 0.12);
+    --accent: #5b9dff;
+    --bg: #0b0c12;
+    --font-ui: "Inter", "Noto Sans SC", system-ui, -apple-system, "PingFang SC", sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink); font-family: var(--font-ui);
+    overflow: hidden; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+
+  .hint {
+    position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 18px);
+    text-align: center; font-size: 13px; letter-spacing: .04em; color: rgba(255,255,255,.75);
+    pointer-events: none; transition: opacity .6s ease;
+    text-shadow: 0 1px 8px rgba(0,0,0,.5);
+  }
+  .hint.gone { opacity: 0; }
+
+  .sheet {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    width: min(440px, calc(100% - 2 * max(16px, env(safe-area-inset-left, 0px))));
+    background: var(--sheet); border: 1px solid var(--line); border-radius: 22px;
+    -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4);
+    padding: 12px 14px 14px; display: grid; gap: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35);
+  }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sheet-head h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  .toggle {
+    font: inherit; font-size: 12px; color: var(--ink-dim); background: none; border: 0;
+    padding: 4px 8px; border-radius: 8px; cursor: pointer;
+  }
+  .toggle:focus-visible, .seg button:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .body { display: grid; gap: 12px; }
+  .sheet.collapsed .body { display: none; }
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .seg {
+    display: flex; flex: 1 1 180px; min-width: 0; background: rgba(255,255,255,.06);
+    border-radius: 11px; padding: 3px; gap: 2px;
+  }
+  .seg button, .seg label {
+    flex: 1; font: inherit; font-size: 12px; color: var(--ink-dim); background: none; border: 0;
+    padding: 6px 4px; border-radius: 8px; cursor: pointer; text-align: center; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: rgba(255,255,255,.14); color: var(--ink); }
+  .seg label:hover, .seg button:hover { color: var(--ink); }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+
+  .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .sl { display: grid; gap: 4px; min-width: 0; }
+  .sl span { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-dim); }
+  .sl b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; height: 18px; }
+
+  .fallback { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--ink-dim); }
+</style>
+
+<canvas id="stage"></canvas>
+<div class="hint" id="hint">按住玻璃拖动，甩出去撞墙试试</div>
+
+<div class="sheet" id="sheet">
+  <div class="sheet-head">
+    <h1>液态玻璃</h1>
+    <button class="toggle" id="toggle" aria-expanded="true">收起</button>
+  </div>
+  <div class="body">
+    <div class="row">
+      <div class="seg" id="shapeSeg" role="group" aria-label="形状">
+        <button data-shape="circle" aria-pressed="true">圆</button>
+        <button data-shape="pill" aria-pressed="false">胶囊</button>
+        <button data-shape="squircle" aria-pressed="false">圆角方</button>
+      </div>
+      <div class="seg" id="bgSeg" role="group" aria-label="背景">
+        <button data-bg="poster" aria-pressed="true">海报</button>
+        <button data-bg="grid" aria-pressed="false">网格</button>
+        <label for="file" id="uploadLbl">上传图片</label>
+        <input type="file" id="file" accept="image/*">
+      </div>
+    </div>
+    <div class="sliders">
+      <label class="sl"><span>折射 <b id="vRefract">0.60</b></span><input type="range" id="refract" min="0" max="1" step="0.01" value="0.6"></label>
+      <label class="sl"><span>色散 <b id="vDisp">0.35</b></span><input type="range" id="disp" min="0" max="1" step="0.01" value="0.35"></label>
+      <label class="sl"><span>磨砂 <b id="vFrost">0.10</b></span><input type="range" id="frost" min="0" max="1" step="0.01" value="0.1"></label>
+      <label class="sl"><span>Q 弹 <b id="vJelly">0.70</b></span><input type="range" id="jelly" min="0" max="1" step="0.01" value="0.7"></label>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('stage');
+  const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false });
+  if (!gl) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="fallback">你的浏览器不支持 WebGL2，换个新版 Chrome / Safari 再试。</div>');
+    return;
+  }
+
+  /* ---------------- Shaders ---------------- */
+  const N = 48;
+  const vs = `#version 300 es
+  in vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`;
+
+  const fs = `#version 300 es
+  precision highp float;
+  uniform sampler2D uBg;
+  uniform vec2 uRes;      // canvas px
+  uniform vec2 uCenter;   // px, top-left origin
+  uniform float uR[${N}]; // radius per angle, px
+  uniform float uRefract, uDisp, uFrost, uEdge, uDpr;
+  out vec4 outColor;
+  const int N = ${N};
+  const float TAU = 6.28318530718;
+
+  float radiusAt(float a){
+    float f = mod(a / TAU * float(N), float(N));
+    float fi = floor(f); float t = f - fi;
+    int i1 = int(fi) % N;
+    int i0 = (i1 + N - 1) % N, i2 = (i1 + 1) % N, i3 = (i1 + 2) % N;
+    float p0 = uR[i0], p1 = uR[i1], p2 = uR[i2], p3 = uR[i3];
+    return 0.5 * ((2.0*p1) + (-p0+p2)*t + (2.0*p0-5.0*p1+4.0*p2-p3)*t*t + (-p0+3.0*p1-3.0*p2+p3)*t*t*t);
+  }
+  // Signed distance + outward normal for a polar (star-shaped) outline.
+  // Uses dr/dθ evaluated on the curve, so there is no singularity at the centre.
+  float polarSD(vec2 p, out vec2 n){
+    float rho = length(p);
+    float a = atan(p.y, p.x);
+    float r = radiusAt(a);
+    float h = TAU / float(N) * 0.25;
+    float dr = (radiusAt(a + h) - radiusAt(a - h)) / (2.0 * h);
+    float q = dr / max(r, 1.0);
+    vec2 er = rho > 1e-3 ? p / rho : vec2(1.0, 0.0);
+    vec2 et = vec2(-er.y, er.x);
+    vec2 g = er - q * et;
+    float gl = length(g);
+    n = g / gl;
+    return (rho - r) / gl;
+  }
+
+  // small disc blur at full resolution (no mipmaps: avoids stale/garbage mip levels on iOS)
+  const vec2 DISC[8] = vec2[8](vec2(1.,0.), vec2(.707,.707), vec2(0.,1.), vec2(-.707,.707),
+                               vec2(-1.,0.), vec2(-.707,-.707), vec2(0.,-1.), vec2(.707,-.707));
+  vec3 blurTap(vec2 px, float radius){
+    if (radius < 0.5) return texture(uBg, px / uRes).rgb;
+    vec3 c = texture(uBg, px / uRes).rgb * 0.2;
+    for (int i = 0; i < 8; i++) {
+      float s = (i % 2 == 0) ? 1.0 : 0.55;
+      c += texture(uBg, (px + DISC[i] * radius * s) / uRes).rgb * 0.1;
+    }
+    return c;
+  }
+
+  void main(){
+    vec2 frag = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    vec2 p = frag - uCenter;
+
+    vec2 n;
+    float d = polarSD(p, n);        // signed distance in px, n = outward normal
+
+    vec3 bg = texture(uBg, frag / uRes).rgb;
+
+    // soft drop shadow, offset downward
+    vec2 nS;
+    float ds = polarSD(p - vec2(0., 14.0*uDpr), nS);
+    float shadow = (1.0 - smoothstep(-10.0*uDpr, 46.0*uDpr, ds)) * 0.32;
+    vec3 outside = bg * (1.0 - shadow);
+
+    if (d > 2.0) { outColor = vec4(outside, 1.0); return; }
+
+    // bevel profile: 0 at rim -> 1 deep inside
+    float t = clamp(-d / uEdge, 0.0, 1.0);
+    float rim = 1.0 - t;
+    // circular bevel: flat centre, steep edge
+    float bend = 1.0 - sqrt(max(1.0 - rim*rim, 0.0));
+    float mag = uRefract * uEdge * 1.15 * bend;
+
+    // slight lens magnification in the middle
+    vec2 base = uCenter + p * (1.0 - 0.08 * uRefract);
+    float lod = uFrost * 14.0 * uDpr;
+    float k = uDisp * 0.45;
+    vec3 col;
+    col.r = blurTap(base - n * mag * (1.0 - k), lod).r;
+    col.g = blurTap(base - n * mag,             lod).g;
+    col.b = blurTap(base - n * mag * (1.0 + k), lod).b;
+
+    // glass body tint + frost lift
+    col = mix(col, vec3(1.0), 0.035 + uFrost * 0.08);
+    col *= 1.04;
+
+    // lighting: key light top-left, weaker bounce bottom-right
+    vec2 L = normalize(vec2(-0.55, -0.85));
+    float edgeBand = pow(rim, 12.0);
+    float spec = pow(max(dot(n, L), 0.0), 1.6) * edgeBand * 0.75
+               + pow(max(dot(n, -L), 0.0), 1.6) * edgeBand * 0.3;
+    float fres = pow(rim, 4.0) * 0.05;
+    col += vec3(spec + fres);
+
+    // crisp 1px rim line
+    float line = 1.0 - smoothstep(0.0, 1.6*uDpr, abs(d + 0.8*uDpr));
+    col += line * (0.18 + 0.35 * max(dot(n, L), 0.0));
+
+    float alpha = clamp(0.5 - d, 0.0, 1.0);
+    outColor = vec4(mix(outside, col, alpha), 1.0);
+  }`;
+
+  function compile(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  const aLoc = gl.getAttribLocation(prog, 'a');
+  gl.enableVertexAttribArray(aLoc);
+  gl.vertexAttribPointer(aLoc, 2, gl.FLOAT, false, 0, 0);
+
+  const U = {};
+  ['uBg','uRes','uCenter','uR','uRefract','uDisp','uFrost','uEdge','uDpr'].forEach(n => U[n] = gl.getUniformLocation(prog, n));
+
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.uniform1i(U.uBg, 0);
+
+  /* ---------------- Background (drawn in 2D, uploaded as texture) ---------------- */
+  const bgCanvas = document.createElement('canvas');
+  const bctx = bgCanvas.getContext('2d');
+  let bgKind = 'poster';
+  let userImg = null;
+
+  function drawPoster(c, W, H, s) {
+    c.fillStyle = '#0d0f1a'; c.fillRect(0, 0, W, H);
+    const blobs = [
+      [0.18, 0.22, 0.55, '#ff5a3c'], [0.85, 0.18, 0.5, '#7b5cff'],
+      [0.75, 0.78, 0.6, '#14c8e6'], [0.15, 0.85, 0.45, '#ffcf33'], [0.5, 0.5, 0.35, '#ff3d9a']
+    ];
+    c.globalCompositeOperation = 'lighter';
+    for (const [x, y, r, col] of blobs) {
+      const R = r * Math.max(W, H);
+      const g = c.createRadialGradient(x*W, y*H, 0, x*W, y*H, R);
+      g.addColorStop(0, col + 'cc'); g.addColorStop(1, col + '00');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
+    c.globalCompositeOperation = 'source-over';
+    // grid
+    c.strokeStyle = 'rgba(255,255,255,0.07)'; c.lineWidth = 1 * s;
+    const step = 44 * s;
+    for (let x = 0; x < W; x += step) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); }
+    for (let y = 0; y < H; y += step) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+    // headline
+    const big = Math.min(W / 4.2, H / 4.5);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#ffffff';
+    c.font = `900 ${big}px "Noto Sans SC", "PingFang SC", sans-serif`;
+    c.fillText('液态玻璃', W/2, H*0.40);
+    c.lineWidth = 2 * s; c.strokeStyle = 'rgba(255,255,255,0.9)';
+    c.font = `800 ${big*0.42}px Inter, sans-serif`;
+    c.strokeText('LIQUID GLASS', W/2, H*0.40 + big*0.78);
+    // small text rows
+    c.font = `500 ${13*s}px Inter, "Noto Sans SC", sans-serif`;
+    c.fillStyle = 'rgba(255,255,255,0.55)'; c.textAlign = 'left';
+    const lines = ['refraction  n = 1.52', 'dispersion  Δn = 0.012', 'spring  k = 320  ζ = 0.18', 'SDF · Catmull-Rom · 48 nodes', '拖动 · 甩动 · 回弹'];
+    lines.forEach((l, i) => c.fillText(l, 24*s, 40*s + i * 22*s));
+    // colored dots row
+    const cols = ['#ff5a3c','#ffcf33','#3ddc84','#14c8e6','#7b5cff','#ff3d9a'];
+    cols.forEach((col, i) => { c.fillStyle = col; c.beginPath(); c.arc(W - 30*s - i*30*s, 46*s, 9*s, 0, Math.PI*2); c.fill(); });
+  }
+
+  function drawGrid(c, W, H, s) {
+    c.fillStyle = '#f4f5f8'; c.fillRect(0, 0, W, H);
+    const step = 36 * s;
+    const hues = ['#ff5a3c','#ffb020','#3ddc84','#14b8e6','#6d5cff','#ff3d9a'];
+    for (let x = 0, i = 0; x < W; x += step * 3, i++) {
+      c.fillStyle = hues[i % hues.length] + '33'; c.fillRect(x, 0, step * 1.5, H);
+    }
+    c.strokeStyle = '#1b1d26'; c.lineWidth = 1.2 * s;
+    for (let x = 0; x < W; x += step) { c.beginPath(); c.moveTo(x + .5, 0); c.lineTo(x + .5, H); c.stroke(); }
+    for (let y = 0; y < H; y += step) { c.beginPath(); c.moveTo(0, y + .5); c.lineTo(W, y + .5); c.stroke(); }
+    c.fillStyle = '#1b1d26'; c.font = `600 ${10*s}px Inter, sans-serif`; c.textBaseline = 'top';
+    for (let y = 0, r = 0; y < H; y += step * 2, r++)
+      for (let x = 0, k = 0; x < W; x += step * 2, k++) c.fillText(String.fromCharCode(65 + (r % 26)) + k, x + 4*s, y + 4*s);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `900 ${Math.min(W/5, H/5)}px "Noto Sans SC", "PingFang SC", sans-serif`;
+    c.fillText('折射', W/2, H*0.42);
+  }
+
+  function drawImage(c, W, H) {
+    c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+    const r = Math.max(W / userImg.width, H / userImg.height);
+    const w = userImg.width * r, h = userImg.height * r;
+    c.drawImage(userImg, (W - w) / 2, (H - h) / 2, w, h);
+  }
+
+  function rebuildBg() {
+    const W = canvas.width, H = canvas.height;
+    bgCanvas.width = W; bgCanvas.height = H;
+    if (bgKind === 'image' && userImg) drawImage(bctx, W, H);
+    else if (bgKind === 'grid') drawGrid(bctx, W, H, dpr);
+    else drawPoster(bctx, W, H, dpr);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bgCanvas);
+  }
+
+  /* ---------------- Shape + physics ---------------- */
+  let dpr = 1, W = 0, H = 0, baseR = 120;
+  const SHAPES = {
+    circle:   { a: 1.0,  b: 1.0,  n: 2.0 },
+    pill:     { a: 1.55, b: 0.72, n: 4.5 },
+    squircle: { a: 0.93, b: 0.93, n: 5.0 },
+  };
+  let shape = 'circle';
+  const theta = Float32Array.from({ length: N }, (_, i) => i / N * Math.PI * 2);
+  const r0 = new Float32Array(N), r0Target = new Float32Array(N);
+  const off = new Float32Array(N), offV = new Float32Array(N), tmp = new Float32Array(N);
+  const radii = new Float32Array(N);
+
+  function shapeRadii(name, out) {
+    const { a, b, n } = SHAPES[name];
+    for (let i = 0; i < N; i++) {
+      const c = Math.abs(Math.cos(theta[i])) / a, s = Math.abs(Math.sin(theta[i])) / b;
+      out[i] = baseR * Math.pow(Math.pow(c, n) + Math.pow(s, n), -1 / n);
+    }
+  }
+
+  const st = { x: 0, y: 0, vx: 0, vy: 0, pvx: 0, pvy: 0, scale: 0.6, scaleV: 0, pressed: false };
+  const ptr = { x: 0, y: 0, gx: 0, gy: 0, dragging: false, id: null };
+  const P = { refract: 0.6, disp: 0.35, frost: 0.1, jelly: 0.7 };
+
+  function resize() {
+    const oldW = W, oldH = H;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.round(window.innerWidth * dpr); H = Math.round(window.innerHeight * dpr);
+    canvas.width = W; canvas.height = H;
+    gl.viewport(0, 0, W, H);
+    baseR = Math.max(80, Math.min(165, Math.min(window.innerWidth, window.innerHeight) * 0.24)) * dpr;
+    shapeRadii(shape, r0Target);
+    if (!oldW) { r0.set(r0Target); st.x = W * 0.5; st.y = H * 0.40; }
+    else { st.x *= W / oldW; st.y *= H / oldH; }
+    rebuildBg();
+  }
+
+  function radiusAtJS(ang) {
+    let f = ((ang / (Math.PI * 2)) * N % N + N) % N;
+    const i = Math.floor(f) % N, t = f - Math.floor(f);
+    return radii[i] * (1 - t) + radii[(i + 1) % N] * t;
+  }
+  function hit(x, y) {
+    const dx = x - st.x, dy = y - st.y;
+    return Math.hypot(dx, dy) < radiusAtJS(Math.atan2(dy, dx)) + 12 * dpr;
+  }
+
+  function step(dt) {
+    // morph base shape
+    const m = 1 - Math.exp(-dt * 10);
+    for (let i = 0; i < N; i++) r0[i] += (r0Target[i] - r0[i]) * m;
+
+    // centre
+    st.pvx = st.vx; st.pvy = st.vy;
+    if (ptr.dragging) {
+      const K = 520, C = 2 * Math.sqrt(K) * 0.8;
+      st.vx += (K * (ptr.x + ptr.gx - st.x) - C * st.vx) * dt;
+      st.vy += (K * (ptr.y + ptr.gy - st.y) - C * st.vy) * dt;
+    } else {
+      const f = Math.exp(-dt * 2.2);
+      st.vx *= f; st.vy *= f;
+    }
+    st.x += st.vx * dt; st.y += st.vy * dt;
+
+    // walls (extent from current base shape)
+    let ex = 0, ey = 0;
+    for (let i = 0; i < N; i++) {
+      ex = Math.max(ex, Math.abs(Math.cos(theta[i])) * r0[i]);
+      ey = Math.max(ey, Math.abs(Math.sin(theta[i])) * r0[i]);
+    }
+    ex *= st.scale; ey *= st.scale;
+    const rest = 0.55;
+    if (st.x < ex)     { st.x = ex;     if (st.vx < 0) st.vx = -st.vx * rest; }
+    if (st.x > W - ex) { st.x = W - ex; if (st.vx > 0) st.vx = -st.vx * rest; }
+    if (st.y < ey)     { st.y = ey;     if (st.vy < 0) st.vy = -st.vy * rest; }
+    if (st.y > H - ey) { st.y = H - ey; if (st.vy > 0) st.vy = -st.vy * rest; }
+
+    // acceleration in CSS px/s² (drives inertia)
+    let ax = (st.vx - st.pvx) / dt / dpr, ay = (st.vy - st.pvy) / dt / dpr;
+    const aMax = 60000, aLen = Math.hypot(ax, ay);
+    if (aLen > aMax) { ax *= aMax / aLen; ay *= aMax / aLen; }
+
+    // jelly springs: low damping = more wobble
+    const K2 = 260 + (1 - P.jelly) * 260;
+    const zeta = 0.07 + (1 - P.jelly) * 0.45;
+    const C2 = 2 * Math.sqrt(K2) * zeta;
+    const couple = K2 * 0.9;
+    const gain = 0.0045 + P.jelly * 0.0035;
+
+    const speed = Math.hypot(st.vx, st.vy) / dpr;
+    const phi = Math.atan2(st.vy, st.vx);
+    const stretch = Math.min(speed / 2600, 1) * (0.12 + P.jelly * 0.12);
+
+    for (let i = 0; i < N; i++) {
+      const c = Math.cos(theta[i]), s = Math.sin(theta[i]);
+      const target = stretch * Math.cos(2 * (theta[i] - phi));
+      const lap = off[(i + N - 1) % N] + off[(i + 1) % N] - 2 * off[i];
+      const inertia = -(ax * c + ay * s) * gain;
+      tmp[i] = K2 * (target - off[i]) - C2 * offV[i] + couple * lap + inertia;
+    }
+    let mean = 0;
+    for (let i = 0; i < N; i++) {
+      offV[i] += tmp[i] * dt;
+      off[i] += offV[i] * dt;
+      off[i] = Math.max(-0.38, Math.min(0.45, off[i]));
+      mean += off[i];
+    }
+    mean /= N;
+    for (let i = 0; i < N; i++) off[i] -= mean; // roughly preserve area
+
+    // press scale spring
+    const Ks = 420, Cs = 2 * Math.sqrt(Ks) * (0.16 + (1 - P.jelly) * 0.4);
+    const sT = st.pressed ? 1.07 : 1.0;
+    st.scaleV += (Ks * (sT - st.scale) - Cs * st.scaleV) * dt;
+    st.scale += st.scaleV * dt;
+
+    for (let i = 0; i < N; i++) radii[i] = r0[i] * st.scale * (1 + off[i]);
+  }
+
+  /* ---------------- Input ---------------- */
+  const hint = document.getElementById('hint');
+  function toPx(e) { return [e.clientX * dpr, e.clientY * dpr]; }
+  canvas.addEventListener('pointerdown', e => {
+    const [x, y] = toPx(e);
+    if (!hit(x, y)) return;
+    ptr.dragging = true; ptr.id = e.pointerId; ptr.x = x; ptr.y = y;
+    ptr.gx = st.x - x; ptr.gy = st.y - y;
+    st.pressed = true;
+    canvas.setPointerCapture(e.pointerId);
+    canvas.classList.add('dragging');
+    hint.classList.add('gone');
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!ptr.dragging || e.pointerId !== ptr.id) return;
+    [ptr.x, ptr.y] = toPx(e);
+  });
+  const release = e => {
+    if (!ptr.dragging || e.pointerId !== ptr.id) return;
+    ptr.dragging = false; st.pressed = false;
+    canvas.classList.remove('dragging');
+  };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+
+  // controls
+  const sheet = document.getElementById('sheet');
+  document.getElementById('toggle').addEventListener('click', e => {
+    const c = sheet.classList.toggle('collapsed');
+    e.currentTarget.textContent = c ? '展开' : '收起';
+    e.currentTarget.setAttribute('aria-expanded', String(!c));
+  });
+  [['refract','vRefract'],['disp','vDisp'],['frost','vFrost'],['jelly','vJelly']].forEach(([id, vid]) => {
+    const el = document.getElementById(id), out = document.getElementById(vid);
+    el.addEventListener('input', () => { P[id] = +el.value; out.textContent = (+el.value).toFixed(2); });
+  });
+  const setPressed = (seg, btn) => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  const shapeSeg = document.getElementById('shapeSeg');
+  shapeSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    shape = b.dataset.shape; setPressed(shapeSeg, b);
+    shapeRadii(shape, r0Target);
+    st.scaleV -= 1.6; // little squish on morph
+  });
+  const bgSeg = document.getElementById('bgSeg');
+  bgSeg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    bgKind = b.dataset.bg; setPressed(bgSeg, b); rebuildBg();
+  });
+  document.getElementById('file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => { userImg = img; bgKind = 'image'; setPressed(bgSeg, null); rebuildBg(); };
+    img.src = URL.createObjectURL(f);
+  });
+
+  /* ---------------- Loop ---------------- */
+  window.addEventListener('resize', resize);
+  resize();
+  if (document.fonts && document.fonts.load) {
+    Promise.all([
+      document.fonts.load('900 80px "Noto Sans SC"', '液态玻璃折射'),
+      document.fonts.load('800 40px Inter', 'LIQUID GLASS'),
+    ]).then(rebuildBg).catch(() => {});
+  }
+  // entrance: pop in with a wobble
+  st.scaleV = 4;
+  for (let i = 0; i < N; i++) offV[i] = Math.cos(theta[i] * 3) * 1.2;
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let last = performance.now(), acc = 0;
+  const h = 1 / 240;
+  function frame(now) {
+    acc += Math.min((now - last) / 1000, 0.05); last = now;
+    while (acc >= h) { step(h); acc -= h; }
+    if (reduce) { for (let i = 0; i < N; i++) { off[i] *= 0.5; } }
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform2f(U.uCenter, st.x, st.y);
+    gl.uniform1fv(U.uR, radii);
+    gl.uniform1f(U.uRefract, P.refract);
+    gl.uniform1f(U.uDisp, P.disp);
+    gl.uniform1f(U.uFrost, P.frost);
+    gl.uniform1f(U.uEdge, Math.min(...r0) * st.scale * 0.55);
+    gl.uniform1f(U.uDpr, dpr);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>

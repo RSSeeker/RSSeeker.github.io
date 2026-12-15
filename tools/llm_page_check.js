@@ -1,6 +1,7 @@
 "use strict";
 /*
- * 页面级检查：index.html 的结构（脚本语法 / 标签配平 / id 契约），
+ * 页面级检查：神经网络训练器页面（projects/neural-network/index.html）的结构
+ * （脚本语法 / 标签配平 / id 契约），
  * 以及在伪 DOM 里执行页面真正要发布的 LLM 面板代码。
  *
  * 与 tools/llm_core_test.js 共用 tools/extract_page_js.js 的抽取与伪 DOM 样板。
@@ -64,7 +65,7 @@ async function run() {
   const html = extract.readIndexHtml();
 
   r.section("1. 文件基本属性");
-  r.ok("index.html 非空", html.length > 100000, html.length + " 字符");
+  r.ok(extract.INDEX_REL + " 非空", html.length > 100000, html.length + " 字符");
   /* 不要求必须是 LF：Windows 上 core.autocrlf=true 的克隆会得到 CRLF，
      页面在两种行尾下行为一致。只拒绝混用，避免 diff/行号工具出错。 */
   const crlfCount = (html.match(/\r\n/g) || []).length;

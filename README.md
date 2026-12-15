@@ -1,10 +1,74 @@
-# 神经网络训练器
+# RS_Seeker 的个人主页
 
-一个纯前端、零安装依赖的神经网络可视化训练工具。直接在浏览器中搭建并训练神经网络，实时观察 Loss 曲线、混淆矩阵和决策边界。
+一个纯前端、零安装依赖的个人主页：进入即个人信息卡片，点击卡片展开「我的网页项目」列表，点哪一个就进入哪一个项目。
 
 ## 快速开始
 
-用浏览器打开 `index.html` 即可使用，无需安装任何环境。Loss 图表依赖 Chart.js（CDN 加载，含多源备用与离线降级提示），图表以外的所有功能离线可用。
+直接用浏览器打开仓库根目录的 `index.html` 即可，无需安装任何环境。点击个人信息卡片查看项目列表，再点项目卡片进入对应页面；点「返回卡片」、再点卡片、按 `Esc` 或浏览器后退都能收起列表。也可以用 `index.html#projects` 直接进入展开态。
+
+所有页面都在浏览器本地运行，数据不会上传到任何服务器。
+
+## 网页项目
+
+| 项目 | 入口 | 说明 |
+|------|------|------|
+| 神经网络训练器 | `projects/neural-network/index.html` | 在浏览器里搭一个神经网络并训练它：MLP / CNN / RNN / Attention、实时 Loss 曲线、混淆矩阵、决策边界，以及字符级 GPT 面板 |
+| 傅里叶画板 | `projects/fourier-drawing/index.html` | 手绘一个图案，让一串旋转的圆按傅里叶级数把它重新画出来，支持多笔画独立动画、轨迹渐隐与参数导入导出 |
+| 液态玻璃 Demo | `projects/vitreous/index.html` | 用 WebGL 实时渲染液态玻璃：折射、色散、磨砂与高光都可调，按住玻璃拖一拖、甩出去撞墙试试 |
+| 天空为什么是蓝的 | `projects/sky-film/index.html` | 一部用 Canvas 动画呈现的杂志拼贴风科普短片：从散射讲到瑞利散射，把天空为什么是蓝的讲明白 |
+
+## 主页交互与特性
+
+- 进入页面即个人信息卡片：头像、昵称 `RS_Seeker`、`@RSSeeker`、简介、位置 / 项目数标签与 GitHub 链接
+- 点击卡片展开项目列表；点击任一项目卡直接进入对应项目
+- 卡片提示是原生 `<button>`，支持键盘 `Enter` / `Space` 展开；`Esc` 收起；展开后焦点自动移到第一张项目卡
+- 展开 / 收起写入浏览器历史（`#projects`），支持前进 / 后退；收起状态的面板带 `inert` 与 `aria-hidden`，不会误触
+- 深浅主题切换（右上角按钮），写入 `localStorage` 的 `rs-theme`；未设置时跟随系统 `prefers-color-scheme`
+- 响应式布局：桌面端项目卡双列，窄屏单列；支持 `prefers-reduced-motion`
+- 头像本地保存于 `assets/avatar.png`，加载失败时退回文字头像
+
+## 目录结构
+
+```
+├── index.html                       # 个人主页（零依赖单文件）
+├── assets/
+│   └── avatar.png                   # 头像
+├── projects/
+│   ├── neural-network/index.html    # 神经网络训练器（零依赖单文件，含 LLM 面板）
+│   ├── fourier-drawing/index.html   # 傅里叶画板
+│   ├── vitreous/index.html          # 液态玻璃 Demo
+│   └── sky-film/index.html          # 天空为什么是蓝的（含 film.js 与字体）
+├── README.md
+└── tools/                           # 开发期本地校验，不参与页面运行
+    ├── check.js                     # 入口：node tools/check.js
+    ├── home_page_check.js           # 个人主页静态结构检查
+    ├── extract_page_js.js           # 从神经网络训练器页面抽取内联脚本 / LLM 核心，提供伪 DOM
+    ├── report.js                    # PASS/FAIL 计数与汇总
+    ├── llm_core_test.js             # LLM 核心数值检查
+    ├── llm_page_check.js            # 神经网络训练器页面结构与伪 DOM 集成检查
+    └── fixtures/
+        └── llm_baseline.json        # 旧实现黄金基线（逐位对比用）
+```
+
+## 本地校验
+
+一条命令跑完全部检查（需要 Node 18+）：
+
+```bash
+node tools/check.js
+```
+
+其中 `tools/home_page_check.js` 检查根 `index.html` 的内联脚本语法、标签配平、id 契约、`projectData` 字段与项目入口文件存在性、头像 PNG 与行尾风格；卡片的点击 / 键盘展开、历史记录、响应式与主题切换在浏览器里验证。
+
+---
+
+# 神经网络训练器（项目文档）
+
+一个纯前端、零安装依赖的神经网络可视化训练工具。直接在浏览器中搭建并训练神经网络，实时观察 Loss 曲线、混淆矩阵和决策边界。
+
+## 快速开始（神经网络训练器）
+
+用浏览器打开 `projects/neural-network/index.html`（或从个人主页点击「神经网络训练器」）即可使用，无需安装任何环境。Loss 图表依赖 Chart.js（CDN 加载，含多源备用与离线降级提示），图表以外的所有功能离线可用。
 
 ## 功能一览
 
@@ -45,7 +109,7 @@
 
 页面只保留「浏览器里可以直接体验」的部分：一个可交互的分类 / 回归训练器，加一个字符级因果语言模型面板；Python 主仓库（`Python-standard-library-only-AI-main`）的训练算法、指标套件、研究型架构与服务端 / 部署组件不会全部搬进页面。截至 Python 主仓库 HEAD `2d0e18c`（`test_ai.py` 共 2597 个测试；`f48d02a` 之后只有两笔文档 / 注释整理提交，能力面没有变化），同步状态如下。
 
-表中「✅ 已同步」的含义是：能在本页 `index.html` / `tools/` 里核对到对应实现与校验证据，且页面语言模型部分的数值由它自己的黄金基线、中心有限差分梯度与伪 DOM 集成测试守护；**它不代表与 Python 数值逐位等价**（例如页面 LLM 用 pre-LN，Python `CausalLM` 默认是 post-LN）。「⛔」表示明确不在页面范围，以 Python 主仓库 README 为准。
+表中「✅ 已同步」的含义是：能在本页 `projects/neural-network/index.html` / `tools/` 里核对到对应实现与校验证据，且页面语言模型部分的数值由它自己的黄金基线、中心有限差分梯度与伪 DOM 集成测试守护；**它不代表与 Python 数值逐位等价**（例如页面 LLM 用 pre-LN，Python `CausalLM` 默认是 post-LN）。「⛔」表示明确不在页面范围，以 Python 主仓库 README 为准。
 
 | 能力 | 状态 | 说明 |
 |------|------|------|
@@ -230,9 +294,9 @@ JSON Schema 层，本库未实现」）；键去重、数字范围等语义仍�
 
 所有运算均在浏览器本地完成，数据不会上传到任何服务器。
 
-## 本地校验
+## 本地校验（神经网络训练器）
 
-仓库自带的 Node 校验脚本只用于开发回归，**不参与页面运行**：`index.html` 仍然是零依赖单文件，直接双击打开即可，`tools/` 不会被页面加载。需要 Node 18+。
+仓库自带的 Node 校验脚本只用于开发回归，**不参与页面运行**：`projects/neural-network/index.html` 仍然是零依赖单文件，直接双击打开即可，`tools/` 不会被页面加载。需要 Node 18+。
 
 一条命令跑完全部检查：
 
@@ -243,13 +307,15 @@ node tools/check.js
 全部通过时最后一行固定为 `ALL PASS (N checks)`，退出码 0；任何一项失败都会打印 `FAIL` 行并以非 0 退出。也可以单独运行某一套：
 
 ```bash
+node tools/home_page_check.js # 只跑个人主页静态结构
 node tools/llm_core_test.js   # 只跑 LLM 核心数值
-node tools/llm_page_check.js  # 只跑页面结构与伪 DOM
+node tools/llm_page_check.js  # 只跑神经网络训练器页面结构与伪 DOM
 ```
 
 覆盖范围：
 
-- **LLM 核心数值**（`tools/llm_core_test.js`）：`tools/extract_page_js.js` 每次运行都从 `index.html` 现场抽出内联的 LLM 核心函数再执行，测的就是页面里的实现，不存在第二份拷贝。
+- **个人主页静态结构**（`tools/home_page_check.js`）：根 `index.html` 的内联脚本语法、标签配平、id 唯一与引用、`projectData` 字段、四个项目入口与头像等静态资源存在性。
+- **LLM 核心数值**（`tools/llm_core_test.js`）：`tools/extract_page_js.js` 每次运行都从 `projects/neural-network/index.html` 现场抽出内联的 LLM 核心函数再执行，测的就是页面里的实现，不存在第二份拷贝。
   - 与 `tools/fixtures/llm_baseline.json` 逐位对比 20 步训练 loss、前向 loss / logits、三种生成序列（旧 6 参数调用、显式 `top_p=1`、`window=0`）；
   - nucleus 采样：`top_p=0.5` 只保留最高概率 token、`0.8` 保留前两名丢掉尾部、`top_p=1` 与旧采样在 100 组随机 logits 上逐位一致；
   - 采样控制：五项惩罚 / `min_p` 各有多条定向断言（repetition 正除负乘、presence 只扣一次、frequency 按次数、ngram=2/3 禁后继、min_p 只留峰值且与 top_k 叠加），显式全中性参数与黄金基线逐位一致，8 种非法参数被拒绝；
@@ -270,18 +336,3 @@ node tools/llm_page_check.js  # 只跑页面结构与伪 DOM
   - 在伪 DOM 中真正执行页面的 LLM 面板 IIFE，跑通「训练 → 自动生成 → `top_p=0.5` 再生成 → 五项控制留空 / 显式中性生成一致 → 惩罚 + `ngram=2` 生成 → 勾选 KV 缓存生成 → 对比搜索生成 → 语法约束解码生成 → 保存为 Blob → 非法 JSON 报错 → 加载存档 → 继续生成」，并验证窗口输入 `1.5` 报错、`min_p=1.5` / `ngram=1` / 非数值惩罚在面板内报错、对比 `top_k=0` / `alpha=1.5` 与非法约束文法在面板内报错、缺少 `#llmWindow` 时退回全注意力。
 
 `tools/fixtures/llm_baseline.json` 是引入 nucleus 采样 / 滑动窗口之前的旧实现黄金基线。除非**有意**修改数值算法，否则不要重新生成它；如果确实要改，请在提交信息里写明原因。
-
-## 文件结构
-
-```
-├── index.html                   # 全部页面代码与 UI（单文件，运行时零依赖）
-├── README.md
-└── tools/                       # 开发期本地校验，不参与页面运行
-    ├── check.js                 # 入口：node tools/check.js
-    ├── extract_page_js.js       # 从 index.html 抽取内联脚本 / LLM 核心，提供伪 DOM
-    ├── report.js                # PASS/FAIL 计数与汇总
-    ├── llm_core_test.js         # LLM 核心数值检查
-    ├── llm_page_check.js        # 页面结构与伪 DOM 集成检查
-    └── fixtures/
-        └── llm_baseline.json    # 旧实现黄金基线（逐位对比用）
-```

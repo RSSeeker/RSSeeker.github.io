@@ -1,6 +1,7 @@
 "use strict";
 /*
- * 公共样板：从 index.html 抽取内联 JS，并在 Node 的伪 DOM 里执行。
+ * 公共样板：从神经网络训练器页面（projects/neural-network/index.html）抽取内联 JS，
+ * 并在 Node 的伪 DOM 里执行。
  * tools/llm_core_test.js 与 tools/llm_page_check.js 共用，避免各自复制粘贴。
  *
  * 所有路径都以本文件为基准解析（仓库根 = tools/..），不依赖当前工作目录，
@@ -10,7 +11,8 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
-const INDEX_PATH = path.join(ROOT, "index.html");
+const INDEX_REL = "projects/neural-network/index.html";
+const INDEX_PATH = path.join(ROOT, "projects", "neural-network", "index.html");
 
 /* 页内 LLM 核心对外导出的函数；缺失任何一个都说明抽取边界或页面结构变了 */
 const LLM_CORE_FUNCTIONS = [
@@ -62,9 +64,9 @@ function inlineScripts(html) {
 /* 从 "function llmSeedRng" 到面板逻辑标记之间的全部核心代码 */
 function extractLlmCore(html) {
   const start = html.indexOf("function llmSeedRng");
-  if (start < 0) throw new Error("index.html 里找不到 function llmSeedRng");
+  if (start < 0) throw new Error(INDEX_REL + " 里找不到 function llmSeedRng");
   const end = html.indexOf("/* ---------------- 面板逻辑", start);
-  if (end < 0) throw new Error("index.html 里找不到「面板逻辑」标记");
+  if (end < 0) throw new Error(INDEX_REL + " 里找不到「面板逻辑」标记");
   return {
     code: html.slice(start, end),
     start,
@@ -78,7 +80,7 @@ function extractLlmCore(html) {
 function extractLlmIife(html) {
   const banner = "/* ===================== 因果语言模型（字符级 GPT）";
   const at = html.indexOf(banner);
-  if (at < 0) throw new Error("index.html 里找不到「因果语言模型」段落");
+  if (at < 0) throw new Error(INDEX_REL + " 里找不到「因果语言模型」段落");
   const scriptEnd = html.indexOf("</script>", at);
   if (scriptEnd < 0) throw new Error("「因果语言模型」段落缺少 </script>");
   const start = html.indexOf("(function () {", at);
@@ -209,6 +211,7 @@ function loadLlmPanel(html) {
 
 module.exports = {
   ROOT,
+  INDEX_REL,
   INDEX_PATH,
   LLM_CORE_FUNCTIONS,
   readIndexHtml,
